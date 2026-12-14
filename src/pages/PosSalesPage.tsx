@@ -11,6 +11,7 @@ import { Modal } from '../components/ui/Modal';
 export const PosSalesPage: React.FC = () => {
   const {
     language,
+    persistenceMode,
     products,
     imeiUnits,
     customers,
@@ -120,7 +121,7 @@ export const PosSalesPage: React.FC = () => {
   const handleCheckout = async () => {
     setSaleError(null);
     setSaleNotice(null);
-    const branchId = activeBranchId === 'all' ? branches[0]?.id ?? 'branch-bole' : activeBranchId;
+    const branchId = activeBranchId === 'all' ? branches[0]?.id ?? 'branch-main' : activeBranchId;
     try {
       const res = await completeSale({
         branchId,
@@ -149,7 +150,7 @@ export const PosSalesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        meta={`${t.demoRecordBadge} · ETB`}
+        meta={persistenceMode === 'demo' ? `${t.demoRecordBadge} · ETB` : 'ETB'}
         title={pt.title}
         subtitle={pt.subtitle}
       />

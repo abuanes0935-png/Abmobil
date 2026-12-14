@@ -8,7 +8,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 type ReportTab = 'sales' | 'imei' | 'credit';
 
 export const ReportsPage: React.FC = () => {
-  const { language, sales, imeiUnits, products, customers } = useShopStore();
+  const { language, persistenceMode, sales, imeiUnits, products, customers } = useShopStore();
   const t = translations[language];
   const [tab, setTab] = useState<ReportTab>('sales');
 
@@ -44,7 +44,7 @@ export const ReportsPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `mobile-shop-demo-${tab}-report.csv`;
+    link.download = `ab-mobil-${tab}-report.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -52,9 +52,9 @@ export const ReportsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        meta={`${t.demoRecordBadge} · CSV Export`}
+        meta={persistenceMode === 'demo' ? `${t.demoRecordBadge} · CSV Export` : 'CSV Export'}
         title={t.pages.reports}
-        subtitle="Audit sales invoices, IMEI serial inventory, and customer credit aging from the demo dataset."
+        subtitle="Audit sales invoices, IMEI serial inventory, and customer credit aging."
         action={
           <button
             type="button"

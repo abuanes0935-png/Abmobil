@@ -8,7 +8,7 @@ import { MetricCard } from '../components/ui/MetricCard';
 import { Modal } from '../components/ui/Modal';
 
 export const CreditManagementPage: React.FC = () => {
-  const { language, customers, creditPayments, activeBranchId, recordCreditPayment } = useShopStore();
+  const { language, persistenceMode, customers, creditPayments, activeBranchId, recordCreditPayment } = useShopStore();
   const t = translations[language];
 
   const debtors = useMemo(
@@ -48,7 +48,11 @@ export const CreditManagementPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        meta={`${debtors.length} active balances · ${t.demoRecordBadge}`}
+        meta={
+          persistenceMode === 'demo'
+            ? `${debtors.length} active balances · ${t.demoRecordBadge}`
+            : `${debtors.length} active balances`
+        }
         title={t.pages.credit}
         subtitle="Track customer credit balances and record installment settlements."
       />
@@ -61,7 +65,7 @@ export const CreditManagementPage: React.FC = () => {
         />
         <MetricCard label="Active Credit Accounts" value={String(debtors.length)} />
         <MetricCard
-          label="Recorded Settlements (Demo)"
+          label="Recorded Settlements"
           value={formatETB(totalCollected, language)}
           tone="positive"
         />

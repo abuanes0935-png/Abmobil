@@ -384,8 +384,11 @@ export const ProductsPage: React.FC = () => {
         }
       }
 
+      const unitProfit = (res.product.sellingPrice || 0) - (res.product.purchasePrice || 0);
       setModalOpen(false);
-      setSaveNotice(`${res.product.name} — ${pt.demoSaveNotice}`);
+      setSaveNotice(
+        `${res.product.name} — ${pt.demoSaveNotice} (${pt.margin}: ${formatETB(unitProfit, language)})`
+      );
       setNewBrandName('');
       setNewCategoryName('');
       setImeiEntries([]);
@@ -563,6 +566,7 @@ export const ProductsPage: React.FC = () => {
                   <th className="px-4 py-3">{pt.trackingMode}</th>
                   <th className="px-4 py-3 text-right">{pt.purchasePrice}</th>
                   <th className="px-4 py-3 text-right">{pt.sellingPrice}</th>
+                  <th className="px-4 py-3 text-right">{pt.margin}</th>
                   <th className="px-5 py-3 text-right">{pt.stock}</th>
                 </tr>
               </thead>
@@ -615,6 +619,21 @@ export const ProductsPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                         {formatETB(product.sellingPrice, language)}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                        {(() => {
+                          const unitProfit = product.sellingPrice - product.purchasePrice;
+                          const marginPct =
+                            product.sellingPrice > 0
+                              ? Math.round((unitProfit / product.sellingPrice) * 100)
+                              : 0;
+                          return (
+                            <span className={unitProfit >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                              {unitProfit >= 0 ? '+' : ''}
+                              {formatETB(unitProfit, language)} ({marginPct}%)
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="px-5 py-3.5 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                         <span className={lowStock ? 'text-amber-700' : 'text-emerald-700'}>
@@ -977,6 +996,58 @@ export const ProductsPage: React.FC = () => {
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm focus:border-blue-600 focus:outline-none"
               />
             </div>
+
+            {(form.purchasePrice !== '' || form.sellingPrice !== '') && (
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 sm:col-span-2 sm:grid-cols-3">
+                {(() => {
+                  const buy = Math.max(0, Number(form.purchasePrice) || 0);
+                  const sell = Math.max(0, Number(form.sellingPrice) || 0);
+                  const qty = Math.max(0, Math.floor(Number(form.stockQuantity) || 0));
+                  const unitProfit = sell - buy;
+                  const marginPct = sell > 0 ? Math.round((unitProfit / sell) * 100) : 0;
+                  const totalCost = buy * qty;
+                  const totalExpectedProfit = unitProfit * qty;
+                  return (
+                    <>
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {language === 'am' ? 'ትርፍ በአንድ ፍሬ' : 'Unit Profit'}
+                        </p>
+                        <p
+                          className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
+                            unitProfit >= 0 ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {unitProfit >= 0 ? '+' : ''}
+                          {formatETB(unitProfit, language)} ({marginPct}%)
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {language === 'am' ? 'ጠቅላላ የግዥ ዋጋ' : 'Total Stock Cost'}
+                        </p>
+                        <p className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatETB(totalCost, language)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {language === 'am' ? 'ጠቅላላ የሚጠበቅ ትርፍ' : 'Total Expected Profit'}
+                        </p>
+                        <p
+                          className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
+                            totalExpectedProfit >= 0 ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {totalExpectedProfit >= 0 ? '+' : ''}
+                          {formatETB(totalExpectedProfit, language)}
+                        </p>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
 
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700">{pt.imageUrl}</label>
