@@ -379,17 +379,11 @@ export async function createImeiUnitAtomic(
 
   try {
     await runTransaction(db, async (tx) => {
-      if (enforceUniqueImei) {
-        const snap1 = await tx.get(lock1Ref);
-        if (snap1.exists()) {
-          throw new Error('DUPLICATE_IMEI');
-        }
-        if (lock2Ref) {
-          const snap2 = await tx.get(lock2Ref);
-          if (snap2.exists()) {
-            throw new Error('DUPLICATE_IMEI');
-          }
-        }
+      // Always read lock documents so existing locks are never overwritten.
+      const snap1 = await tx.get(lock1Ref);
+      const snap2 = lock2Ref ? await tx.get(lock2Ref) : null;
+      if (enforceUniqueImei && (snap1.exists() || snap2?.exists())) {
+        throw new Error('DUPLICATE_IMEI');
       }
 
       const unitPayload: Record<string, unknown> = {
@@ -406,13 +400,17 @@ export async function createImeiUnitAtomic(
       if (input.notes?.trim()) unitPayload.notes = clampStr(input.notes, 300);
 
       tx.set(unitRef, unitPayload);
-      tx.set(lock1Ref, {
-        ownerId: uid,
-        imei: input.imei1,
-        unitId,
-        createdAt: serverTimestamp(),
-      });
-      if (lock2Ref && input.imei2) {
+      // Lock documents are create-only in Firestore rules. Do not overwrite
+      // an existing lock when duplicate enforcement is intentionally disabled.
+      if (!snap1.exists()) {
+        tx.set(lock1Ref, {
+          ownerId: uid,
+          imei: input.imei1,
+          unitId,
+          createdAt: serverTimestamp(),
+        });
+      }
+      if (lock2Ref && input.imei2 && !snap2?.exists()) {
         tx.set(lock2Ref, {
           ownerId: uid,
           imei: input.imei2,
@@ -539,49 +537,78 @@ export async function createCustomerDoc(
 
 export async function createSaleAtomic(
   uid: string,
-  sale: Omit<Sale, 'id' | 'isDemoRecord'>
+  sale: Omit<Sale, 'id' | 'isDemoRecord'>,
+  allowNegativeAccessoryStock = false
 ): Promise<Sale> {
   const saleId = sanitizeId('sale');
   try {
     await runTransaction(db, async (tx) => {
-      // Read phase first (Firestore transactions require all reads before writes)
+      // Read phase first: Firestore requires every transaction read before writes.
       const customerSnap = sale.customerId
         ? await tx.get(doc(db, 'customers', sale.customerId))
         : null;
+      if (customerSnap?.exists() && customerSnap.data().ownerId !== uid) {
+        throw new Error('CUSTOMER_NOT_FOUND');
+      }
 
       const qtyDeductions = new Map<string, number>();
+      const imeiUnitIds = new Set<string>();
       for (const item of sale.items) {
+        if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+          throw new Error('INVALID_SALE_QUANTITY');
+        }
         if (item.trackingType === 'quantity') {
           qtyDeductions.set(
             item.productId,
             (qtyDeductions.get(item.productId) ?? 0) + item.quantity
           );
         }
+        if (item.imeiUnitId) imeiUnitIds.add(item.imeiUnitId);
       }
 
-      const productSnapshots = new Map<string, number>();
+      const productSnapshots = new Map<string, { ref: ReturnType<typeof doc>; nextQty: number }>();
       for (const [productId, qty] of qtyDeductions.entries()) {
-        const pSnap = await tx.get(doc(db, 'products', productId));
-        if (pSnap.exists()) {
-          const current = (pSnap.data() as Product).stockQuantity || 0;
-          productSnapshots.set(productId, Math.max(0, current - qty));
+        const productRef = doc(db, 'products', productId);
+        const pSnap = await tx.get(productRef);
+        if (!pSnap.exists()) throw new Error('PRODUCT_NOT_FOUND');
+        const product = pSnap.data() as Product & { ownerId?: string };
+        if (product.ownerId !== uid || product.trackingType !== 'quantity') {
+          throw new Error('INVALID_SALE_PRODUCT');
         }
-      }
-
-      // Write phase
-      for (const item of sale.items) {
-        if (item.imeiUnitId) {
-          tx.update(doc(db, 'imei_units', item.imeiUnitId), {
-            status: 'sold',
-            saleId,
-          });
+        const current = Number(product.stockQuantity) || 0;
+        if (!allowNegativeAccessoryStock && current < qty) {
+          throw new Error('INSUFFICIENT_STOCK');
         }
-      }
-
-      for (const [productId, nextQty] of productSnapshots.entries()) {
-        tx.update(doc(db, 'products', productId), {
-          stockQuantity: nextQty,
+        productSnapshots.set(productId, {
+          ref: productRef,
+          nextQty: current - qty,
         });
+      }
+
+      const imeiSnapshots = new Map<string, { ref: ReturnType<typeof doc> }>();
+      for (const unitId of imeiUnitIds) {
+        const unitRef = doc(db, 'imei_units', unitId);
+        const unitSnap = await tx.get(unitRef);
+        if (!unitSnap.exists()) throw new Error('IMEI_UNIT_NOT_FOUND');
+        const unit = unitSnap.data() as ImeiUnit & { ownerId?: string };
+        const matchingSaleItem = sale.items.find((item) => item.imeiUnitId === unitId);
+        if (
+          unit.ownerId !== uid ||
+          unit.status !== 'in_stock' ||
+          !matchingSaleItem ||
+          unit.productId !== matchingSaleItem.productId
+        ) {
+          throw new Error('IMEI_UNIT_NOT_AVAILABLE');
+        }
+        imeiSnapshots.set(unitId, { ref: unitRef });
+      }
+
+      // Write phase begins only after all documents have been read and validated.
+      for (const { ref } of imeiSnapshots.values()) {
+        tx.update(ref, { status: 'sold', saleId });
+      }
+      for (const { ref, nextQty } of productSnapshots.values()) {
+        tx.update(ref, { stockQuantity: nextQty });
       }
 
       if (sale.debtAmount > 0 && sale.customerId && customerSnap?.exists()) {
